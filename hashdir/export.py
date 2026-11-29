@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import sys
+import traceback
 import unicodedata
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -255,6 +256,7 @@ def process_file(  # noqa: PLR0913,PLR0917
         return path, None, f"process_file {type(exc).__name__}: {exc}"
 
     except Exception as exc:  # pylint: disable=broad-exception-caught
+        logging.debug(traceback.format_exc())
         return path, None, f"process_file2 {type(exc).__name__}: {exc}"
 
 
