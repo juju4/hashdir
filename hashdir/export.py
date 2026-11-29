@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .core import FileEntry, deduplicate_file_entries, get_files_to_hash, prepare_paths
+from .hashing import finalize_tlsh, hash_file_ssdeep, new_tlsh_hasher, tlsh_available
 
 try:
     import pefile  # type: ignore
@@ -24,22 +25,19 @@ except ImportError:
     pefile = None
 
 try:
-    import ssdeep  # type: ignore
+    import ppdeep  # type: ignore
 except ImportError:
-    ssdeep = None
-
-try:
-    import tlsh  # type: ignore
-except ImportError:
-    tlsh = None
+    ppdeep = None
 
 CHUNK_SIZE = 1024 * 1024
-SUPPORTED_ALGORITHMS = frozenset({"md5", "sha1", "sha256", "sha512"})
+SUPPORTED_ALGORITHMS = frozenset({"md5", "sha1", "sha256", "sha512", "ssdeep", "tlsh"})
 HASH_FIELD_NAMES = {
     "md5": "MD5",
     "sha1": "SHA-1",
     "sha256": "SHA-256",
     "sha512": "SHA-512",
+    "ssdeep": "SSDEEP",
+    "tlsh": "TLSH",
 }
 
 
@@ -184,13 +182,7 @@ def calculate_hashes(  # noqa: PLR0912
     hashers = {algorithm: hashlib.new(algorithm) for algorithm in algorithms}
 
     crc32 = 0
-    tlsh_hasher: Any = None
-
-    if calculate_tlsh and tlsh is not None:
-        try:
-            tlsh_hasher = tlsh.Tlsh()
-        except Exception:  # pylint: disable=broad-exception-caught
-            tlsh_hasher = None
+    tlsh_hasher: Any = new_tlsh_hasher() if calculate_tlsh else None
 
     file_size = path.stat().st_size
 
@@ -207,10 +199,7 @@ def calculate_hashes(  # noqa: PLR0912
             crc32 = zlib.crc32(chunk, crc32)
 
             if tlsh_hasher is not None:
-                try:
-                    tlsh_hasher.update(chunk)
-                except Exception:  # pylint: disable=broad-exception-caught
-                    tlsh_hasher = None
+                tlsh_hasher.update(chunk)
 
     record = {
         "FileName": path.name,
@@ -221,23 +210,15 @@ def calculate_hashes(  # noqa: PLR0912
     for algorithm, hasher in hashers.items():
         record[HASH_FIELD_NAMES[algorithm]] = hasher.hexdigest().upper()
 
-    if calculate_ssdeep and ssdeep is not None:
-        try:
-            fuzzy_hash = ssdeep.hash(str(path))
-            if fuzzy_hash and fuzzy_hash != "3::":
-                record["SSDEEP"] = fuzzy_hash
-        except Exception:  # pylint: disable=broad-exception-caught
-            pass  # nosec B110
+    if calculate_ssdeep and ppdeep is not None:
+        fuzzy_hash = hash_file_ssdeep(str(path))
+        if fuzzy_hash:
+            record["SSDEEP"] = fuzzy_hash
 
-    if calculate_tlsh and tlsh_hasher is not None:
-        try:
-            tlsh_hasher.final()
-            fuzzy_hash = tlsh_hasher.hexdigest()
-
-            if fuzzy_hash and fuzzy_hash.upper() != "TNULL":
-                record["TLSH"] = fuzzy_hash.upper()
-        except Exception:  # pylint: disable=broad-exception-caught
-            pass  # nosec B110
+    if tlsh_hasher is not None:
+        fuzzy_hash = finalize_tlsh(tlsh_hasher)
+        if fuzzy_hash:
+            record["TLSH"] = fuzzy_hash
 
     return record
 
@@ -383,10 +364,10 @@ def run_scan_multi(args: argparse.Namespace) -> int:  # noqa: PLR0912,PLR0914,PL
     calculate_tlsh = args.tlsh
     extract_pe = args.pe
 
-    if calculate_ssdeep and ssdeep is None:
-        logging.warning("WARNING: ssdeep is not installed; SSDEEP omitted.")
+    if calculate_ssdeep and ppdeep is None:
+        logging.warning("WARNING: ppdeep is not installed; SSDEEP omitted.")
 
-    if calculate_tlsh and tlsh is None:
+    if calculate_tlsh and not tlsh_available():
         logging.warning("WARNING: tlsh is not installed; TLSH omitted.")
 
     if extract_pe and pefile is None:

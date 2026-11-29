@@ -34,10 +34,10 @@ imohash = [
     "imohash",
 ]
 ssdeep = [
-    "ssdeep",
+    "ppdeep",
 ]
 tlsh = [
-    "tlsh",
+    "py-tlsh>=4",
 ]
 dev = [
     "ruff",
@@ -45,7 +45,8 @@ dev = [
     "pyfakefs",
     "pytest",
     "imohash",
-    "py-tlsh"
+    "ppdeep",
+    "py-tlsh>=4",
 ]
 build = [
     "build",

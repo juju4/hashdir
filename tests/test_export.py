@@ -5,11 +5,13 @@ import io
 import sys
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest  # type: ignore
 
 from hashdir.__main__ import main
+from hashdir.export import calculate_hashes
 from tests.base import HashdirTestCase
 
 
@@ -73,6 +75,44 @@ class TestExport(HashdirTestCase):
             ),
             output,
         )
+
+    def test_calculate_hashes_fuzzy(self):
+        """SSDEEP/TLSH must hash file contents, not the path string."""
+        record = calculate_hashes(
+            Path(self.test_dir) / "subdir2" / "fileF.txt",
+            ["md5"],
+            calculate_ssdeep=True,
+            calculate_tlsh=True,
+        )
+        self.assertEqual(
+            record["SSDEEP"],
+            "6:Iq103+54vmkCNMvWRQzaLhMvmNKzuxBJB16LO5SfG9YmorO0+7ymBADOMeLsGYba"
+            ":Iq103+54vmkCNMvWRQzaLhMvmNKzuxB9",
+        )
+        self.assertEqual(
+            record["TLSH"],
+            "T1DBD09524A6514D7D1F175ADC504E44DF554FCDE301C5002517F146D1C510194440ED1D",
+        )
+
+    def test_calculate_hashes_fuzzy_small_file(self):
+        """Inputs too small for TLSH, and empty files, omit the fuzzy fields."""
+        record = calculate_hashes(
+            Path(self.test_dir) / "subdir2" / "fileE.txt",
+            ["md5"],
+            calculate_ssdeep=True,
+            calculate_tlsh=True,
+        )
+        self.assertEqual(record["SSDEEP"], "3:Cg:Cg")
+        self.assertNotIn("TLSH", record)
+
+        record = calculate_hashes(
+            Path(self.test_dir) / "empty.txt",
+            ["md5"],
+            calculate_ssdeep=True,
+            calculate_tlsh=True,
+        )
+        self.assertNotIn("SSDEEP", record)
+        self.assertNotIn("TLSH", record)
 
     def test_multi_worker1(self):
         """Test CLI multi-algorithms with one worker."""

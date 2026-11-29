@@ -4,8 +4,6 @@
 import os
 import unittest
 
-import pytest  # type: ignore
-
 from hashdir.algorithms import HashAlgorithm
 from hashdir.core import (
     hash_paths,
@@ -79,17 +77,23 @@ class TestCore(HashdirTestCase):
         )
         self.assertEqual(len(result.aggregate_hash), 40)
 
-    @pytest.mark.skip(reason="ssdeep broken dependency - unreleased")
-    @unittest.skip("ssdeep broken dependency - unreleased")
     def test_hash_directory_ssdeep(self):
-        """Verify directory hashing with the ssdeep algorithm."""
+        """Verify directory hashing with the ssdeep algorithm.
+
+        Expected values match the reference ``ssdeep`` CLI on the same content.
+        """
         result = hash_paths([self.test_dir], HashAlgorithm.SSDEEP, [])
-        self.assertTrue(len(result.entries) > 0)
-        self.assertEqual(len(result.aggregate_hash), 40)
-        self.assertEqual(result.entries[2].rel_path, "subdir2/fileE.txt")
+        self.assertEqual(len(result.entries), 7)
         self.assertEqual(
-            result.entries[2].file_hash,
-            "3:TgmiRqmHR:TgmiR1R",
+            result.aggregate_hash, "c5bb4fc0ce52c1699ec6ec4471805c3efb2dc76e"
+        )
+        hashes = {e.rel_path: e.file_hash for e in result.entries}
+        self.assertEqual(hashes["empty.txt"], "")
+        self.assertEqual(hashes["subdir2/fileE.txt"], "3:Cg:Cg")
+        self.assertEqual(
+            hashes["subdir2/fileF.txt"],
+            "6:Iq103+54vmkCNMvWRQzaLhMvmNKzuxBJB16LO5SfG9YmorO0+7ymBADOMeLsGYba"
+            ":Iq103+54vmkCNMvWRQzaLhMvmNKzuxB9",
         )
 
     def test_hash_directory_tlsh(self):
