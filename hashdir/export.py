@@ -31,7 +31,8 @@ except ImportError:
     ppdeep = None
 
 CHUNK_SIZE = 1024 * 1024
-SUPPORTED_ALGORITHMS = frozenset({"md5", "sha1", "sha256", "sha512", "ssdeep", "tlsh"})
+SUPPORTED_ALGORITHMS = frozenset({"md5", "sha1", "sha256", "sha512"})
+FUZZY_ALGORITHMS = frozenset({"ssdeep", "tlsh"})
 HASH_FIELD_NAMES = {
     "md5": "MD5",
     "sha1": "SHA-1",
@@ -264,7 +265,7 @@ def parse_algorithms(value: str) -> list[str]:
     """Parse and validate the requested hash algorithms."""
     algorithms = [item.strip().lower() for item in value.split(",") if item.strip()]
 
-    invalid = set(algorithms) - SUPPORTED_ALGORITHMS
+    invalid = set(algorithms) - SUPPORTED_ALGORITHMS - FUZZY_ALGORITHMS
     if invalid:
         names = ", ".join(sorted(invalid))
         raise ValueError(f"Unsupported algorithms: {names}")
@@ -312,7 +313,7 @@ def _run_parallel(  # noqa: PLR0913,PLR0914,PLR0917
 
             if error:
                 failed += 1
-                logging.error("[ERROR] path %s: %s", path, error)
+                logging.error("Error for path %s: %s", path, error)
                 continue
 
             if record is not None:
@@ -347,23 +348,24 @@ def run_scan_multi(args: argparse.Namespace) -> int:  # noqa: PLR0912,PLR0914,PL
 
     for root in paths:
         if not root.exists():
-            errors.append(f"ERROR: Path does not exist: {root}")
+            errors.append(f"Path does not exist: {root}")
     if errors:
-        logging.error("ERROR:\n%s", "\n".join(errors))
+        logging.error("%s", "\n".join(errors))
         return 1
 
     if args.workers < 1:
-        logging.error("ERROR: --workers must be >= 1")
+        logging.error("--workers must be >= 1")
         return 1
 
     try:
         algorithms = parse_algorithms(args.multi_algorithms)
     except ValueError as exc:
-        logging.error("ERROR: %s", exc)
+        logging.error("%s", exc)
         return 1
 
-    calculate_ssdeep = args.ssdeep
-    calculate_tlsh = args.tlsh
+    calculate_ssdeep = args.ssdeep or "ssdeep" in algorithms
+    calculate_tlsh = args.tlsh or "tlsh" in algorithms
+    algorithms = [a for a in algorithms if a not in FUZZY_ALGORITHMS]
     extract_pe = args.pe
 
     if calculate_ssdeep and ppdeep is None:
@@ -442,4 +444,4 @@ def run_scan_multi(args: argparse.Namespace) -> int:  # noqa: PLR0912,PLR0914,PL
 
     logging.info("Completed: %s files hashed, %s errors.", successful, failed)
 
-    return 0
+    return 1 if failed else 0
