@@ -2,6 +2,7 @@
 # pylint: disable=R0801
 
 import io
+import json
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -158,6 +159,41 @@ class TestExport(HashdirTestCase):
                 ),
                 hashes,
             )
+
+    def _run_main(self, testargs):
+        """Run the CLI and return (exit code, log lines)."""
+        with patch.object(sys, "argv", ["prog", *testargs]):
+            with redirect_stdout(io.StringIO()):
+                with self.assertLogs(level="INFO") as log:
+                    with self.assertRaises(SystemExit) as exit_ctx:
+                        main()
+        return exit_ctx.exception.code, log.output
+
+    def test_multi_fuzzy_names_in_algorithm_list(self):
+        """'-m md5,tlsh,ssdeep' behaves like '-m md5 --tlsh --ssdeep'."""
+        code, _ = self._run_main(
+            ["-m", "md5,tlsh,ssdeep", "--workers", "1", "-o", "/tmp/h.ndjson"]
+            + [self.test_dir]
+        )
+        self.assertEqual(code, 0)
+        with open("/tmp/h.ndjson", encoding="ascii") as file:
+            records = {r["FileName"]: r for r in map(json.loads, file)}
+        self.assertEqual(
+            records["fileF.txt"]["TLSH"],
+            "T1DBD09524A6514D7D1F175ADC504E44DF554FCDE301C5002517F146D1C510194440ED1D",
+        )
+        self.assertEqual(records["fileE.txt"]["SSDEEP"], "3:Cg:Cg")
+        self.assertEqual(
+            records["fileE.txt"]["MD5"], "00958EFB88E1841B92055BE5B421A795"
+        )
+
+    def test_multi_unsupported_algorithm_exits_nonzero(self):
+        """An unknown algorithm is reported and gives a non-zero exit code."""
+        code, logs = self._run_main(
+            ["-m", "md5,bogus", "-o", "/tmp/h.ndjson", self.test_dir]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR:root:Unsupported algorithms: bogus", logs)
 
     @pytest.mark.skip(
         reason=(
